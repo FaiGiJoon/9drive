@@ -44,7 +44,10 @@ fileRouter.get('/', async (req: AuthRequest, res, next) => {
       minSize: z.coerce.number().optional(),
       maxSize: z.coerce.number().optional(),
       startDate: z.string().datetime().optional(),
-      endDate: z.string().datetime().optional()
+      endDate: z.string().datetime().optional(),
+      starred: z.string().optional(),
+      archived: z.string().optional(),
+      recent: z.string().optional(),
     }).parse(req.query)
 
     const typeFilters: Record<string, string[]> = {
@@ -55,9 +58,14 @@ fileRouter.get('/', async (req: AuthRequest, res, next) => {
       archive: ['application/zip', 'application/x-rar-compressed', 'application/x-tar', 'application/x-7z-compressed']
     }
 
+    const isStarredFilter = query.starred === 'true' || query.starred === '1'
+    const isArchivedFilter = query.archived === 'true' || query.archived === '1'
+
     const where: any = {
       userId: req.user!.id,
       status: 'active',
+      ...(isStarredFilter ? { isStarred: true, isArchived: false } : {}),
+      ...(isArchivedFilter ? { isArchived: true } : (!isStarredFilter ? { isArchived: false } : {})),
       ...(query.folderId ? { folderId: query.folderId } : {}),
       ...(query.q ? { name: { contains: query.q } } : {}),
       ...(query.accountId ? { connectedAccountId: query.accountId } : {}),
@@ -94,11 +102,32 @@ const batchFileSchema = z.object({ fileIds: z.array(z.string().min(1)).min(1).ma
 
 fileRouter.patch('/batch', async (req: AuthRequest, res, next) => {
   try {
-    const body = batchFileSchema.extend({ folderId: z.string().nullable().optional() }).parse(req.body)
+    const body = batchFileSchema.extend({
+      folderId: z.string().nullable().optional(),
+      isStarred: z.boolean().optional(),
+      isArchived: z.boolean().optional(),
+    }).parse(req.body)
+
     if (body.folderId) await prisma.folder.findFirstOrThrow({ where: { id: body.folderId, userId: req.user!.id, deletedAt: null } })
-    const result = await prisma.file.updateMany({ where: { id: { in: body.fileIds }, userId: req.user!.id, status: 'active' }, data: { folderId: body.folderId ?? null } })
-    await createAuditLog(req.user!.id, 'MOVE_FILES', 'file', undefined, { count: result.count, folderId: body.folderId })
-    return res.json({ status: 'ok', moved: result.count })
+
+    const updateData: any = {}
+    if (body.folderId !== undefined) updateData.folderId = body.folderId ?? null
+    if (body.isStarred !== undefined) updateData.isStarred = body.isStarred
+    if (body.isArchived !== undefined) updateData.isArchived = body.isArchived
+
+    const result = await prisma.file.updateMany({ where: { id: { in: body.fileIds }, userId: req.user!.id, status: 'active' }, data: updateData })
+
+    if (body.isStarred !== undefined) {
+      await createAuditLog(req.user!.id, body.isStarred ? 'STAR_FILES' : 'UNSTAR_FILES', 'file', undefined, { count: result.count })
+    }
+    if (body.isArchived !== undefined) {
+      await createAuditLog(req.user!.id, body.isArchived ? 'ARCHIVE_FILES' : 'UNARCHIVE_FILES', 'file', undefined, { count: result.count })
+    }
+    if (body.folderId !== undefined) {
+      await createAuditLog(req.user!.id, 'MOVE_FILES', 'file', undefined, { count: result.count, folderId: body.folderId })
+    }
+
+    return res.json({ status: 'ok', updated: result.count, moved: result.count })
   } catch (error) {
     return next(error)
   }
@@ -267,13 +296,27 @@ fileRouter.get('/:id', async (req: AuthRequest, res, next) => {
 
 fileRouter.patch('/:id', async (req: AuthRequest, res, next) => {
   try {
-    const body = z.object({ name: z.string().min(1).max(255).optional(), folderId: z.string().nullable().optional() }).parse(req.body)
+    const body = z.object({
+      name: z.string().min(1).max(255).optional(),
+      folderId: z.string().nullable().optional(),
+      isStarred: z.boolean().optional(),
+      isArchived: z.boolean().optional(),
+    }).parse(req.body)
     const fileId = String(req.params.id)
     const file = await prisma.file.findFirstOrThrow({ where: { id: fileId, userId: req.user!.id }, include: { connectedAccount: true } })
     const drive = file.provider === 's3' ? null : google.drive({ version: 'v3', auth: await getAuthedGoogleClient(file.connectedAccount) })
     if (body.folderId) await prisma.folder.findFirstOrThrow({ where: { id: body.folderId, userId: req.user!.id, deletedAt: null } })
     if (body.name && drive) await drive.files.update({ fileId: file.providerFileId, requestBody: { name: body.name } })
-    const updated = await prisma.file.update({ where: { id: file.id }, data: { ...(body.name ? { name: body.name } : {}), ...(body.folderId !== undefined ? { folderId: body.folderId } : {}) }, include: { connectedAccount: { select: { id: true, email: true, provider: true } }, folder: { select: { id: true, name: true } } } })
+    const updated = await prisma.file.update({
+      where: { id: file.id },
+      data: {
+        ...(body.name ? { name: body.name } : {}),
+        ...(body.folderId !== undefined ? { folderId: body.folderId } : {}),
+        ...(body.isStarred !== undefined ? { isStarred: body.isStarred } : {}),
+        ...(body.isArchived !== undefined ? { isArchived: body.isArchived } : {}),
+      },
+      include: { connectedAccount: { select: { id: true, email: true, provider: true } }, folder: { select: { id: true, name: true } } }
+    })
     await createAuditLog(req.user!.id, 'UPDATE_FILE', 'file', updated.id, { name: updated.name, updates: body })
     return res.json({ file: { ...updated, sizeBytes: updated.sizeBytes.toString() } })
   } catch (error) {

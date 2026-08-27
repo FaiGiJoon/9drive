@@ -1,4 +1,4 @@
-import { Copy, Download, Edit3, Eye, FolderInput, Info, Link2, Trash2, UserPlus } from 'lucide-react'
+import { Archive, Copy, Download, Edit3, Eye, FolderInput, Info, Link2, Star, Trash2, UserPlus } from 'lucide-react'
 import type { FileItem } from '@/data/drive-data'
 
 type Props = {
@@ -15,6 +15,8 @@ type Props = {
   onCopyLink: () => void
   onInvite: () => void
   onDelete: () => void
+  onToggleStar?: () => void
+  onToggleArchive?: () => void
 }
 
 const kindColors: Record<string, string> = {
@@ -61,7 +63,7 @@ function MenuItem({ icon: Icon, label, onClick, danger = false, kbd }: { icon: R
   )
 }
 
-export function FileContextMenu({ x, y, file, onClose, onView, onDownload, onRename, onMove, onDetails, onShare, onCopyLink, onInvite, onDelete }: Props) {
+export function FileContextMenu({ x, y, file, onClose, onView, onDownload, onRename, onMove, onDetails, onShare, onCopyLink, onInvite, onDelete, onToggleStar, onToggleArchive }: Props) {
   if (!file) return null
 
   const safeX = Math.max(12, Math.min(x, window.innerWidth - 228))
@@ -127,6 +129,20 @@ export function FileContextMenu({ x, y, file, onClose, onView, onDownload, onRen
           <MenuItem icon={Edit3} label="Rename" onClick={onRename} />
           <MenuItem icon={FolderInput} label="Move to Folder" onClick={onMove} />
           <MenuItem icon={Info} label="Details" onClick={onDetails} />
+          {onToggleStar && (
+            <MenuItem
+              icon={Star}
+              label={file.isStarred ? 'Unstar File' : 'Star File'}
+              onClick={onToggleStar}
+            />
+          )}
+          {onToggleArchive && (
+            <MenuItem
+              icon={Archive}
+              label={file.isArchived ? 'Unarchive File' : 'Archive File'}
+              onClick={onToggleArchive}
+            />
+          )}
 
           <div className="my-1 h-px bg-slate-100 dark:bg-slate-800" />
 
