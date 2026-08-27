@@ -25,6 +25,8 @@ export type FileItem = {
   location?: string
   archivedDate?: string
   starredDate?: string
+  isStarred?: boolean
+  isArchived?: boolean
   openedDate?: string
   folderId?: string | null
   folderName?: string | null

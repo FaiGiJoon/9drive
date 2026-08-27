@@ -214,6 +214,8 @@ model File {
   mimeType           String           @map("mime_type") @db.VarChar(191)
   sizeBytes          BigInt           @map("size_bytes")
   checksum           String?          @db.VarChar(191)
+  isStarred          Boolean          @default(false) @map("is_starred")
+  isArchived         Boolean          @default(false) @map("is_archived")
   status             String           @default("active") @db.VarChar(32)
   createdAt          DateTime         @default(now()) @map("created_at")
   updatedAt          DateTime         @updatedAt @map("updated_at")
@@ -226,6 +228,8 @@ model File {
 
   @@index([userId])
   @@index([userId, status, createdAt])
+  @@index([userId, status, isStarred, createdAt])
+  @@index([userId, status, isArchived, createdAt])
   @@index([userId, status, folderId, createdAt])
   @@index([connectedAccountId])
   @@index([folderId])
